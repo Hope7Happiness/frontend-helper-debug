@@ -45,6 +45,14 @@ try {
 
   await page.evaluate(() => {
     document.body.style.minHeight = "2000px";
+    const input = document.createElement("input");
+    input.dataset.testid = "input-fixture";
+    input.style.cssText = "position:fixed;left:-10000px;top:0;";
+    document.body.append(input);
+    for (const value of ["a", "ab", "abc"]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     const scrollBox = document.createElement("div");
     scrollBox.dataset.testid = "scroll-fixture";
     scrollBox.style.cssText = "position:fixed;left:-10000px;top:0;width:120px;height:60px;overflow:auto;";
@@ -95,7 +103,24 @@ try {
 
   assert(trace.format === "frontend-helper-trace", "unexpected trace format");
   assert(trace.rrwebEvents.length > 0, "rrweb events were not captured");
+  assert(
+    trace.rrwebEvents.filter((event) => event.type === 2).length === 1,
+    "recording should contain only its initial full DOM snapshot",
+  );
+  assert(
+    !trace.rrwebEvents.some((event) => event.type === 3 && (event.data?.source === 1 || event.data?.source === 6)),
+    "low-value pointer movement events should not be recorded",
+  );
+  assert(
+    !trace.rrwebEvents.some((event) => event.type === 3 && typeof event.data?.id === "number" && event.data.id < 0),
+    "events targeting the excluded helper overlay should not be recorded",
+  );
   assert(trace.timeline.some((event) => event.kind === "user.click"), "clicks were not captured");
+  const inputEvents = trace.timeline.filter(
+    (event) => event.kind === "user.input" && event.target?.testId === "input-fixture",
+  );
+  assert(inputEvents.length === 1, "continuous edits to one input should be coalesced");
+  assert(inputEvents[0].data?.value === "abc", "coalesced input event should retain the final value");
   const scrollEvents = trace.timeline.filter((event) => event.kind === "user.scroll");
   assert(
     scrollEvents.some(

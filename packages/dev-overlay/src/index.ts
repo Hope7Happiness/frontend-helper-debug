@@ -331,10 +331,21 @@ class FrontendHelperOverlay {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
     const reference = this.describeElement(target);
     const privateValue = target instanceof HTMLInputElement && target.type === "password";
-    this.pushEvent("user.input", `修改 ${elementLabel(reference)}`, reference, {
+    const data = {
       value: privateValue ? "••••••" : target.value.slice(0, 240),
       masked: privateValue,
-    });
+    };
+    const previous = this.timeline.at(-1);
+    if (previous?.kind === "user.input" && previous.target?.sessionNodeId === reference.sessionNodeId) {
+      previous.at = this.elapsed();
+      previous.summary = `修改 ${elementLabel(reference)}`;
+      previous.target = reference;
+      previous.data = data;
+      this.renderTimeline();
+      this.renderStatus();
+      return;
+    }
+    this.pushEvent("user.input", `修改 ${elementLabel(reference)}`, reference, data);
   };
 
   private readonly onDocumentScroll = (event: Event): void => {
@@ -517,10 +528,18 @@ class FrontendHelperOverlay {
     });
 
     const stop = record({
-      emit: (event) => this.rrwebEvents.push(event),
+      emit: (event) => {
+        if (!hasUnrecordedTarget(event)) this.rrwebEvents.push(event);
+      },
       blockSelector: `[${ROOT_ATTRIBUTE}]`,
       maskInputOptions: { password: true },
-      checkoutEveryNms: 30_000,
+      // The initial full snapshot plus DOM mutations already describe the whole
+      // session. Periodic snapshots repeat that state without making this
+      // in-memory recorder more durable.
+      sampling: {
+        mousemove: false,
+        input: "last",
+      },
     });
     if (typeof stop === "function") this.stopRrweb = stop;
 
@@ -1046,6 +1065,14 @@ class FrontendHelperOverlay {
 function getRrwebNodeId(element: Element): number {
   const recorder = record as typeof record & { mirror?: { getId(node: Node): number } };
   return recorder.mirror?.getId(element) ?? -1;
+}
+
+function hasUnrecordedTarget(event: unknown): boolean {
+  if (!event || typeof event !== "object") return false;
+  const candidate = event as { type?: unknown; data?: unknown };
+  if (candidate.type !== 3 || !candidate.data || typeof candidate.data !== "object") return false;
+  const id = (candidate.data as { id?: unknown }).id;
+  return typeof id === "number" && id < 0;
 }
 
 function firstElementInPath(path: EventTarget[]): Element | undefined {

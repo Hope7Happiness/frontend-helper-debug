@@ -64,6 +64,8 @@ DELETE /__frontend-helper/traces/:id
 
 轨迹默认存储在 Vite 项目的 `.frontend-helper/traces`，并被 Git 忽略。保存时会尽可能固定项目名称、`package.json` 版本、Git commit、branch 和 dirty 状态。
 
+录制器只在开始时保存一次完整 DOM 快照，之后保存 DOM 增量变化；它不会按时间重复保存整页。连续指针移动会被忽略，同一控件的一段连续输入在语义时间线中只保留最终状态，以减少对诊断没有帮助的重复数据。
+
 ## 验证
 
 ```bash
